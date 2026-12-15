@@ -17,6 +17,12 @@ export const InvoicesPage: React.FC = () => {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [showQuickParticipant, setShowQuickParticipant] = useState(false);
+  const [quickPart, setQuickPart] = useState({
+    type: 'individual' as 'individual' | 'academy',
+    name: '',
+    phone: '',
+  });
   const [revisionsModal, setRevisionsModal] = useState<{
     bill: Bill;
     revisions: BillRevision[];
@@ -200,16 +206,29 @@ export const InvoicesPage: React.FC = () => {
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-1">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Participant *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Participant *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickParticipant(!showQuickParticipant)}
+                      className="text-[11px] font-semibold text-red-600 hover:underline"
+                    >
+                      {showQuickParticipant ? 'Close' : '+ Quick Add'}
+                    </button>
+                  </div>
                   <select
                     required
                     value={form.participantId}
                     onChange={(e) => setForm({ ...form, participantId: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   >
-                    <option value="">Select participant...</option>
+                    <option value="">
+                      {participants.length === 0
+                        ? 'No participants — click + Quick Add'
+                        : 'Select participant...'}
+                    </option>
                     {participants.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.type})
@@ -242,6 +261,68 @@ export const InvoicesPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {showQuickParticipant && (
+                <div className="p-3 bg-red-50/60 border border-red-200 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">Type</label>
+                    <select
+                      value={quickPart.type}
+                      onChange={(e) =>
+                        setQuickPart({ ...quickPart, type: e.target.value as 'individual' | 'academy' })
+                      }
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="individual">Individual</option>
+                      <option value="academy">Academy</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">Name *</label>
+                    <input
+                      type="text"
+                      placeholder="Participant / Academy"
+                      value={quickPart.name}
+                      onChange={(e) => setQuickPart({ ...quickPart, name: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">Phone *</label>
+                    <input
+                      type="text"
+                      placeholder="Phone number"
+                      value={quickPart.phone}
+                      onChange={(e) => setQuickPart({ ...quickPart, phone: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!quickPart.name.trim() || !quickPart.phone.trim()) return;
+                      const now = new Date().toISOString();
+                      const id = crypto.randomUUID();
+                      await db.participants.add({
+                        id,
+                        type: quickPart.type,
+                        name: quickPart.name.trim(),
+                        phone: quickPart.phone.trim(),
+                        status: 'active',
+                        createdAt: now,
+                        updatedAt: now,
+                      });
+                      await load();
+                      setForm((prev) => ({ ...prev, participantId: id }));
+                      setQuickPart({ type: 'individual', name: '', phone: '' });
+                      setShowQuickParticipant(false);
+                    }}
+                    className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg"
+                  >
+                    Add & Select
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
