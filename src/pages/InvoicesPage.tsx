@@ -99,8 +99,28 @@ export const InvoicesPage: React.FC = () => {
     e.preventDefault();
     setError(null);
     try {
+      let targetParticipantId = form.participantId;
+      if (!targetParticipantId && quickPart.name.trim() && quickPart.phone.trim()) {
+        const now = new Date().toISOString();
+        targetParticipantId = crypto.randomUUID();
+        await db.participants.add({
+          id: targetParticipantId,
+          type: quickPart.type,
+          name: quickPart.name.trim(),
+          phone: quickPart.phone.trim(),
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        });
+        setQuickPart({ type: 'individual', name: '', phone: '' });
+        setShowQuickParticipant(false);
+      }
+      if (!targetParticipantId) {
+        setError('Please select a participant or fill in Quick Add (Name & Phone).');
+        return;
+      }
       await createBillTransactional({
-        participantId: form.participantId,
+        participantId: targetParticipantId,
         billDate: form.billDate,
         dueDate: form.dueDate,
         eventName: form.eventName,
@@ -219,7 +239,7 @@ export const InvoicesPage: React.FC = () => {
                     </button>
                   </div>
                   <select
-                    required
+                    required={!showQuickParticipant}
                     value={form.participantId}
                     onChange={(e) => setForm({ ...form, participantId: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
