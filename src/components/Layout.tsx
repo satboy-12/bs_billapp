@@ -51,7 +51,7 @@ interface LayoutProps {
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'participants', label: 'Participants', icon: Users },
+  { id: 'participants', label: 'Participants & Customers', icon: Users },
   { id: 'invoices', label: 'Invoices', icon: FileText },
   { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'receipts', label: 'Receipts', icon: Receipt },

@@ -132,8 +132,8 @@ export const ParticipantsPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Participants</h1>
-          <p className="text-sm text-slate-500">Manage Individuals and Academies</p>
+          <h1 className="text-2xl font-bold text-slate-900">Participants, Organisers & Customers</h1>
+          <p className="text-sm text-slate-500">Manage Individuals, Organisers, Academies, and Customers</p>
         </div>
         <button
           onClick={openCreate}
