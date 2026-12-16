@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Download, Printer, History, Search } from 'lucide-react';
 import { db, ensureDefaultSettings } from '../db/database';
 import { calculateInvoiceTotals, formatINR, rupeesToPaise } from '../lib/money';
-import { createBillTransactional } from '../services/billing';
+import { createBillTransactional, recordPaymentTransactional } from '../services/billing';
 import { createVendor, updateVendor } from '../services/vendors';
 import { generateInvoicePdf } from '../services/pdf';
 import type {
@@ -11,6 +11,7 @@ import type {
   DiscountType,
   GstMode,
   Participant,
+  PaymentMethod,
   RecipientType,
   Vendor,
 } from '../types/models';
@@ -29,6 +30,7 @@ export const InvoicesPage: React.FC = () => {
     businessName: '',
     contactPerson: '',
     phone: '',
+    whatsapp: '',
     email: '',
     address: '',
     gstin: '',
@@ -36,6 +38,9 @@ export const InvoicesPage: React.FC = () => {
     notes: '',
     status: 'active' as 'active' | 'inactive',
   });
+  const [initialPaymentMode, setInitialPaymentMode] = useState<'unpaid' | 'advance' | 'full'>('unpaid');
+  const [advanceRupees, setAdvanceRupees] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [quickPart, setQuickPart] = useState({
     type: 'individual' as 'individual' | 'academy',
     name: '',
@@ -151,7 +156,7 @@ export const InvoicesPage: React.FC = () => {
         }
       }
 
-      await createBillTransactional({
+      const createdBill = await createBillTransactional({
         recipientType: form.recipientType,
         participantId: targetParticipantId,
         vendorId: form.recipientType === 'VENDOR' ? targetVendorId : null,
@@ -172,8 +177,34 @@ export const InvoicesPage: React.FC = () => {
         terms: form.terms,
         notes: form.notes,
       });
+
+      if (initialPaymentMode === 'full' && createdBill.grandTotalPaise > 0) {
+        await recordPaymentTransactional({
+          billId: createdBill.id,
+          paymentDate: form.billDate,
+          amountPaise: createdBill.grandTotalPaise,
+          method: paymentMethod,
+          notes: 'Full payment recorded at invoice creation',
+          idempotencyKey: crypto.randomUUID(),
+        });
+      } else if (initialPaymentMode === 'advance') {
+        const advPaise = rupeesToPaise(advanceRupees || '0');
+        if (advPaise > 0) {
+          await recordPaymentTransactional({
+            billId: createdBill.id,
+            paymentDate: form.billDate,
+            amountPaise: Math.min(advPaise, createdBill.grandTotalPaise),
+            method: paymentMethod,
+            notes: 'Advance payment recorded at invoice creation',
+            idempotencyKey: crypto.randomUUID(),
+          });
+        }
+      }
+
       setShowCreate(false);
       setItems([{ description: '', quantity: 1, rateRupees: '' }]);
+      setInitialPaymentMode('unpaid');
+      setAdvanceRupees('');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create invoice.');
@@ -319,6 +350,7 @@ export const InvoicesPage: React.FC = () => {
                             businessName: '',
                             contactPerson: '',
                             phone: '',
+                            whatsapp: '',
                             email: '',
                             address: '',
                             gstin: '',
@@ -473,6 +505,7 @@ export const InvoicesPage: React.FC = () => {
                             businessName: sel.businessName,
                             contactPerson: sel.contactPerson ?? '',
                             phone: sel.phone,
+                            whatsapp: sel.whatsapp ?? '',
                             email: sel.email ?? '',
                             address: sel.address ?? '',
                             gstin: sel.gstin ?? '',
@@ -535,15 +568,24 @@ export const InvoicesPage: React.FC = () => {
                       className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
                     />
                     <input
+                      type="text"
+                      placeholder="WhatsApp Number"
+                      value={quickVendor.whatsapp}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, whatsapp: e.target.value })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
                       type="email"
-                      placeholder="Email Address"
+                      placeholder="Mail ID"
                       value={quickVendor.email}
                       onChange={(e) => setQuickVendor({ ...quickVendor, email: e.target.value })}
                       className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
                     />
                     <input
                       type="text"
-                      placeholder="GSTIN"
+                      placeholder="GST Number (Optional)"
                       value={quickVendor.gstin}
                       onChange={(e) =>
                         setQuickVendor({ ...quickVendor, gstin: e.target.value.toUpperCase() })
@@ -552,30 +594,12 @@ export const InvoicesPage: React.FC = () => {
                     />
                     <input
                       type="text"
-                      placeholder="Category (e.g. Sound, Catering)"
-                      value={quickVendor.category}
-                      onChange={(e) =>
-                        setQuickVendor({ ...quickVendor, category: e.target.value })
-                      }
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      placeholder="Business Address"
+                      placeholder="Location / Address (Optional)"
                       value={quickVendor.address}
                       onChange={(e) =>
                         setQuickVendor({ ...quickVendor, address: e.target.value })
                       }
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Notes"
-                      value={quickVendor.notes}
-                      onChange={(e) => setQuickVendor({ ...quickVendor, notes: e.target.value })}
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white sm:col-span-3"
                     />
                   </div>
                   <div className="flex justify-end">
@@ -831,6 +855,84 @@ export const InvoicesPage: React.FC = () => {
                     <option value="igst">IGST ({form.igstRate}%)</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Payment Status (Unpaid / Advance / Fully Paid) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">Payment</span>
+                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 gap-1">
+                    {(
+                      [
+                        { value: 'unpaid', label: 'Unpaid' },
+                        { value: 'advance', label: 'Advance Payment' },
+                        { value: 'full', label: 'Fully Paid' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setInitialPaymentMode(opt.value)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                          initialPaymentMode === opt.value
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {initialPaymentMode !== 'unpaid' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center pt-1">
+                    {initialPaymentMode === 'advance' && (
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          Advance Amount (INR)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={advanceRupees}
+                          onChange={(e) => setAdvanceRupees(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        Payment Method
+                      </label>
+                      <select
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                      >
+                        <option value="upi">UPI</option>
+                        <option value="cash">Cash</option>
+                        <option value="cheque">Cheque</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-700">
+                      Balance:{' '}
+                      <span className="text-amber-700">
+                        {formatINR(
+                          initialPaymentMode === 'full'
+                            ? 0
+                            : Math.max(
+                                0,
+                                previewTotals.grandTotalPaise -
+                                  rupeesToPaise(advanceRupees || '0')
+                              )
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Totals Preview */}

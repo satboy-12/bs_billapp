@@ -25,6 +25,7 @@ const EMPTY_FORM: VendorInput = {
   businessName: '',
   contactPerson: '',
   phone: '',
+  whatsapp: '',
   email: '',
   address: '',
   gstin: '',
@@ -116,6 +117,7 @@ export const VendorsPage: React.FC = () => {
       businessName: v.businessName,
       contactPerson: v.contactPerson ?? '',
       phone: v.phone,
+      whatsapp: v.whatsapp ?? '',
       email: v.email ?? '',
       address: v.address ?? '',
       gstin: v.gstin ?? '',
@@ -425,7 +427,19 @@ export const VendorsPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Contact Person
+                    WhatsApp Number
+                  </label>
+                  <input
+                    type="text"
+                    value={form.whatsapp}
+                    onChange={(e) => setForm({ ...form, whatsapp: e.target.value })}
+                    placeholder="Same as mobile if blank"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-red-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Vendor / Contact Name
                   </label>
                   <input
                     type="text"
@@ -446,7 +460,9 @@ export const VendorsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">GSTIN</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    GST Number (Optional)
+                  </label>
                   <input
                     type="text"
                     value={form.gstin}
@@ -471,7 +487,7 @@ export const VendorsPage: React.FC = () => {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Business Address
+                  Location / Address (Optional)
                 </label>
                 <textarea
                   rows={2}

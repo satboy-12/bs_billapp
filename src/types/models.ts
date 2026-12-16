@@ -45,6 +45,7 @@ export interface Vendor {
   businessName: string;
   contactPerson?: string;
   phone: string;
+  whatsapp?: string;
   email?: string;
   address?: string;
   gstin?: string;

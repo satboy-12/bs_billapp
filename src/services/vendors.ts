@@ -17,6 +17,7 @@ export interface VendorInput {
   businessName: string;
   contactPerson?: string;
   phone: string;
+  whatsapp?: string;
   email?: string;
   address?: string;
   gstin?: string;
@@ -83,6 +84,7 @@ export async function createVendor(input: VendorInput): Promise<Vendor> {
       businessName,
       contactPerson: input.contactPerson?.trim() || '',
       phone,
+      whatsapp: input.whatsapp?.trim() || '',
       email: input.email?.trim() || '',
       address: input.address?.trim() || '',
       gstin: input.gstin?.trim().toUpperCase() || '',
@@ -124,6 +126,7 @@ export async function updateVendor(id: string, input: VendorInput): Promise<Vend
     businessName,
     contactPerson: input.contactPerson?.trim() || '',
     phone,
+    whatsapp: input.whatsapp?.trim() || '',
     email: input.email?.trim() || '',
     address: input.address?.trim() || '',
     gstin: input.gstin?.trim().toUpperCase() || '',
