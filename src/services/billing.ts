@@ -10,10 +10,13 @@ import type {
   Payment,
   PaymentMethod,
   Receipt,
+  RecipientType,
 } from '../types/models';
 
 export interface CreateBillInput {
+  recipientType?: RecipientType;
   participantId: string;
+  vendorId?: string | null;
   billDate: string;
   dueDate: string;
   eventName: string;
@@ -39,14 +42,40 @@ export async function createBillTransactional(input: CreateBillInput): Promise<B
 
   return db.transaction(
     'rw',
-    [db.participants, db.bills, db.bill_items, db.vouchers, db.sequences, db.activity_logs, db.bill_revisions],
+    [db.participants, db.vendors, db.bills, db.bill_items, db.vouchers, db.sequences, db.activity_logs, db.bill_revisions],
     async () => {
-      const participant = await db.participants.get(input.participantId);
-      if (!participant) {
-        throw new Error('Selected participant not found.');
-      }
-      if (participant.status !== 'active') {
-        throw new Error('Cannot create invoice for a deactivated participant.');
+      let resolvedRecipientType: RecipientType = input.recipientType ?? 'PARTICIPANT';
+      let resolvedParticipantId = '';
+      let resolvedVendorId: string | null = null;
+      let resolvedParticipantName = '';
+      let resolvedParticipantType: 'individual' | 'academy' = 'individual';
+
+      if (resolvedRecipientType === 'VENDOR') {
+        if (!input.vendorId) {
+          throw new Error('Please select a vendor.');
+        }
+        const vendor = await db.vendors.get(input.vendorId);
+        if (!vendor) {
+          throw new Error('Selected vendor not found.');
+        }
+        if (vendor.status !== 'active') {
+          throw new Error('Cannot create invoice for an inactive vendor.');
+        }
+        resolvedVendorId = vendor.id;
+        resolvedParticipantName = vendor.businessName;
+      } else {
+        const participant = await db.participants.get(input.participantId);
+        if (!participant) {
+          throw new Error('Selected participant not found.');
+        }
+        if (participant.status !== 'active') {
+          throw new Error('Cannot create invoice for a deactivated participant.');
+        }
+        resolvedRecipientType =
+          input.recipientType ?? (participant.type === 'academy' ? 'ACADEMY' : 'PARTICIPANT');
+        resolvedParticipantId = participant.id;
+        resolvedParticipantName = participant.name;
+        resolvedParticipantType = participant.type;
       }
 
       let voucherId: string | undefined;
@@ -120,9 +149,11 @@ export async function createBillTransactional(input: CreateBillInput): Promise<B
       const bill: Bill = {
         id: billId,
         billNumber,
-        participantId: participant.id,
-        participantName: participant.name,
-        participantType: participant.type,
+        recipientType: resolvedRecipientType,
+        participantId: resolvedParticipantId,
+        vendorId: resolvedVendorId,
+        participantName: resolvedParticipantName,
+        participantType: resolvedParticipantType,
         billDate: input.billDate,
         dueDate: input.dueDate,
         eventName: input.eventName.trim(),
@@ -183,7 +214,7 @@ export async function createBillTransactional(input: CreateBillInput): Promise<B
         action: 'CREATE_BILL',
         entityType: 'bill',
         entityId: billId,
-        summary: `Created invoice ${billNumber} for ${participant.name}`,
+        summary: `Created invoice ${billNumber} for ${resolvedParticipantName}`,
         createdAt: now,
       });
 

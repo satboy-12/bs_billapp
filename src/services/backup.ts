@@ -5,7 +5,7 @@ import {
   encryptBackupPayload,
   type EncryptedBackupEnvelope,
 } from '../lib/crypto';
-import type { BackupMetadata } from '../types/models';
+import type { BackupMetadata, Bill } from '../types/models';
 
 const BackupDataSchema = z.object({
   schemaVersion: z.number().int().positive(),
@@ -13,6 +13,7 @@ const BackupDataSchema = z.object({
   app: z.literal('BS_ROCKS_CREATIONS_PWA'),
   data: z.object({
     participants: z.array(z.any()),
+    vendors: z.array(z.any()).optional().default([]),
     bills: z.array(z.any()),
     bill_items: z.array(z.any()),
     payments: z.array(z.any()),
@@ -34,6 +35,7 @@ export interface BackupPreview {
   exportedAt: string;
   counts: {
     participants: number;
+    vendors: number;
     bills: number;
     payments: number;
     receipts: number;
@@ -56,6 +58,7 @@ export async function createEncryptedBackup(password: string): Promise<{
 
   const [
     participants,
+    vendors,
     bills,
     bill_items,
     payments,
@@ -69,6 +72,7 @@ export async function createEncryptedBackup(password: string): Promise<{
     sequences,
   ] = await Promise.all([
     db.participants.toArray(),
+    db.vendors.toArray(),
     db.bills.toArray(),
     db.bill_items.toArray(),
     db.payments.toArray(),
@@ -89,6 +93,7 @@ export async function createEncryptedBackup(password: string): Promise<{
     app: 'BS_ROCKS_CREATIONS_PWA',
     data: {
       participants,
+      vendors,
       bills,
       bill_items,
       payments,
@@ -105,6 +110,7 @@ export async function createEncryptedBackup(password: string): Promise<{
 
   const recordCount =
     participants.length +
+    vendors.length +
     bills.length +
     payments.length +
     receipts.length +
@@ -163,9 +169,20 @@ export async function validateAndPreviewBackup(
 
   // Validate referential integrity & unique numbers
   const participantIds = new Set(payload.data.participants.map((p: { id: string }) => p.id));
+  const vendorIds = new Set((payload.data.vendors ?? []).map((v: { id: string }) => v.id));
   const billNumbers = new Set<string>();
-  for (const b of payload.data.bills as Array<{ id: string; billNumber: string; participantId: string }>) {
-    if (!participantIds.has(b.participantId)) {
+  for (const b of payload.data.bills as Array<{
+    id: string;
+    billNumber: string;
+    participantId: string;
+    recipientType?: string;
+    vendorId?: string | null;
+  }>) {
+    if (b.recipientType === 'VENDOR') {
+      if (!b.vendorId || !vendorIds.has(b.vendorId)) {
+        throw new Error(`Integrity check failed: Invoice ${b.billNumber} references missing vendor.`);
+      }
+    } else if (!participantIds.has(b.participantId)) {
       throw new Error(`Integrity check failed: Invoice ${b.billNumber} references missing participant.`);
     }
     if (billNumbers.has(b.billNumber)) {
@@ -187,6 +204,7 @@ export async function validateAndPreviewBackup(
     exportedAt: payload.exportedAt,
     counts: {
       participants: payload.data.participants.length,
+      vendors: (payload.data.vendors ?? []).length,
       bills: payload.data.bills.length,
       payments: payload.data.payments.length,
       receipts: payload.data.receipts.length,
@@ -204,6 +222,7 @@ export async function restoreFromValidatedBackup(payload: BackupPayload): Promis
     'rw',
     [
       db.participants,
+      db.vendors,
       db.bills,
       db.bill_items,
       db.payments,
@@ -219,6 +238,7 @@ export async function restoreFromValidatedBackup(payload: BackupPayload): Promis
     async () => {
       await Promise.all([
         db.participants.clear(),
+        db.vendors.clear(),
         db.bills.clear(),
         db.bill_items.clear(),
         db.payments.clear(),
@@ -232,9 +252,17 @@ export async function restoreFromValidatedBackup(payload: BackupPayload): Promis
         db.sequences.clear(),
       ]);
 
+      const normalizedBills = payload.data.bills.map((b: Record<string, unknown>) => ({
+        ...b,
+        recipientType:
+          b.recipientType ?? (b.participantType === 'academy' ? 'ACADEMY' : 'PARTICIPANT'),
+        vendorId: b.vendorId ?? null,
+      }));
+
       await Promise.all([
         db.participants.bulkAdd(payload.data.participants),
-        db.bills.bulkAdd(payload.data.bills),
+        db.vendors.bulkAdd(payload.data.vendors ?? []),
+        db.bills.bulkAdd(normalizedBills as unknown as Bill[]),
         db.bill_items.bulkAdd(payload.data.bill_items),
         db.payments.bulkAdd(payload.data.payments),
         db.receipts.bulkAdd(payload.data.receipts),

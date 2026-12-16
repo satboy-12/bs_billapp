@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   Users,
+  Building2,
   FileText,
   CreditCard,
   Receipt,
@@ -25,6 +26,7 @@ import {
 export type NavTab =
   | 'dashboard'
   | 'participants'
+  | 'vendors'
   | 'invoices'
   | 'payments'
   | 'receipts'
@@ -52,6 +54,7 @@ interface LayoutProps {
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'participants', label: 'Participants & Customers', icon: Users },
+  { id: 'vendors', label: 'Vendors', icon: Building2 },
   { id: 'invoices', label: 'Invoices', icon: FileText },
   { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'receipts', label: 'Receipts', icon: Receipt },

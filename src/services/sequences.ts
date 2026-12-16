@@ -1,6 +1,6 @@
 import { db } from '../db/database';
 
-export type SequenceType = 'BILL' | 'REC';
+export type SequenceType = 'BILL' | 'REC' | 'VEN';
 
 /**
  * Generates a unique year-based sequence number inside an active Dexie transaction.

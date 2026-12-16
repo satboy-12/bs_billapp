@@ -1,5 +1,7 @@
 export type ParticipantType = 'individual' | 'academy';
 export type ParticipantStatus = 'active' | 'deactivated';
+export type VendorStatus = 'active' | 'inactive';
+export type RecipientType = 'PARTICIPANT' | 'ACADEMY' | 'VENDOR';
 
 export type GstMode = 'none' | 'cgst_sgst' | 'igst';
 export type DiscountType = 'none' | 'fixed' | 'percentage';
@@ -37,10 +39,28 @@ export interface Participant {
   updatedAt: string;
 }
 
+export interface Vendor {
+  id: string;
+  vendorCode: string;
+  businessName: string;
+  contactPerson?: string;
+  phone: string;
+  email?: string;
+  address?: string;
+  gstin?: string;
+  category?: string;
+  notes?: string;
+  status: VendorStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Bill {
   id: string;
   billNumber: string;
+  recipientType: RecipientType;
   participantId: string;
+  vendorId?: string | null;
   participantName: string;
   participantType: ParticipantType;
   billDate: string;

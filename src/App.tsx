@@ -7,6 +7,7 @@ import { AuthGate } from './components/AuthGate';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
+import { VendorsPage } from './pages/VendorsPage';
 import { InvoicesPage } from './pages/InvoicesPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ReceiptsPage } from './pages/ReceiptsPage';
@@ -168,6 +169,7 @@ export function App() {
     >
       {activeTab === 'dashboard' && <DashboardPage onNavigate={setActiveTab} />}
       {activeTab === 'participants' && <ParticipantsPage />}
+      {activeTab === 'vendors' && <VendorsPage />}
       {activeTab === 'invoices' && <InvoicesPage />}
       {activeTab === 'payments' && <PaymentsPage />}
       {activeTab === 'receipts' && <ReceiptsPage />}

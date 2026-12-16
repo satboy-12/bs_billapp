@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   Profile,
   Participant,
+  Vendor,
   Bill,
   BillItem,
   Payment,
@@ -16,7 +17,7 @@ import type {
   BackupMetadata,
 } from '../types/models';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   id: 'default',
@@ -44,6 +45,7 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
 export class BsRocksDatabase extends Dexie {
   profiles!: Table<Profile, string>;
   participants!: Table<Participant, string>;
+  vendors!: Table<Vendor, string>;
   bills!: Table<Bill, string>;
   bill_items!: Table<BillItem, string>;
   payments!: Table<Payment, string>;
@@ -102,6 +104,36 @@ export class BsRocksDatabase extends Dexie {
             updatedAt: new Date().toISOString(),
           });
         }
+      });
+
+    this.version(3)
+      .stores({
+        profiles: 'id, username',
+        participants: 'id, type, status, name, phone, createdAt',
+        vendors: 'id, &vendorCode, businessName, phone, status, category, createdAt',
+        bills: 'id, &billNumber, recipientType, participantId, vendorId, status, billDate, dueDate, createdAt',
+        bill_items: 'id, billId, sortOrder',
+        payments: 'id, billId, participantId, &idempotencyKey, paymentDate, createdAt',
+        receipts: 'id, &receiptNumber, paymentId, billId, participantId, issueDate, createdAt',
+        vouchers: 'id, &code, isActive, validUntil',
+        company_settings: 'id',
+        activity_logs: 'id, action, entityType, entityId, createdAt',
+        bill_revisions: 'id, billId, revisionNumber, createdAt',
+        receipt_revisions: 'id, receiptId, revisionNumber, createdAt',
+        share_logs: 'id, entityType, entityId, createdAt',
+        sequences: 'key, prefix, year',
+        backup_metadata: 'id, createdAt',
+      })
+      .upgrade(async (tx) => {
+        const billsTable = tx.table('bills');
+        await billsTable.toCollection().modify((bill: Bill) => {
+          if (!bill.recipientType) {
+            bill.recipientType = bill.participantType === 'academy' ? 'ACADEMY' : 'PARTICIPANT';
+          }
+          if (bill.vendorId === undefined) {
+            bill.vendorId = null;
+          }
+        });
       });
   }
 }

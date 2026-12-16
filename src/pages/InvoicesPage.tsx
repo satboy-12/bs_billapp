@@ -3,6 +3,7 @@ import { Plus, Trash2, Download, Printer, History, Search } from 'lucide-react';
 import { db, ensureDefaultSettings } from '../db/database';
 import { calculateInvoiceTotals, formatINR, rupeesToPaise } from '../lib/money';
 import { createBillTransactional } from '../services/billing';
+import { createVendor, updateVendor } from '../services/vendors';
 import { generateInvoicePdf } from '../services/pdf';
 import type {
   Bill,
@@ -10,14 +11,31 @@ import type {
   DiscountType,
   GstMode,
   Participant,
+  RecipientType,
+  Vendor,
 } from '../types/models';
 
 export const InvoicesPage: React.FC = () => {
   const [bills, setBills] = useState<Bill[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [showQuickParticipant, setShowQuickParticipant] = useState(false);
+  const [showQuickVendor, setShowQuickVendor] = useState(false);
+  const [editingVendorInInvoice, setEditingVendorInInvoice] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [quickVendor, setQuickVendor] = useState({
+    businessName: '',
+    contactPerson: '',
+    phone: '',
+    email: '',
+    address: '',
+    gstin: '',
+    category: '',
+    notes: '',
+    status: 'active' as 'active' | 'inactive',
+  });
   const [quickPart, setQuickPart] = useState({
     type: 'individual' as 'individual' | 'academy',
     name: '',
@@ -31,7 +49,9 @@ export const InvoicesPage: React.FC = () => {
 
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
+    recipientType: 'PARTICIPANT' as RecipientType,
     participantId: '',
+    vendorId: '',
     billDate: today,
     dueDate: today,
     eventName: '',
@@ -54,13 +74,15 @@ export const InvoicesPage: React.FC = () => {
   ]);
 
   const load = async () => {
-    const [b, p, settings] = await Promise.all([
+    const [b, p, v, settings] = await Promise.all([
       db.bills.orderBy('createdAt').reverse().toArray(),
       db.participants.where('status').equals('active').toArray(),
+      db.vendors.where('status').equals('active').toArray(),
       ensureDefaultSettings(),
     ]);
     setBills(b);
     setParticipants(p);
+    setVendors(v);
     setForm((prev) => ({
       ...prev,
       cgstRate: settings.defaultCgstRate,
@@ -100,27 +122,39 @@ export const InvoicesPage: React.FC = () => {
     setError(null);
     try {
       let targetParticipantId = form.participantId;
-      if (!targetParticipantId && quickPart.name.trim() && quickPart.phone.trim()) {
-        const now = new Date().toISOString();
-        targetParticipantId = crypto.randomUUID();
-        await db.participants.add({
-          id: targetParticipantId,
-          type: quickPart.type,
-          name: quickPart.name.trim(),
-          phone: quickPart.phone.trim(),
-          status: 'active',
-          createdAt: now,
-          updatedAt: now,
-        });
-        setQuickPart({ type: 'individual', name: '', phone: '' });
-        setShowQuickParticipant(false);
+      let targetVendorId = form.vendorId;
+
+      if (form.recipientType === 'VENDOR') {
+        if (!targetVendorId) {
+          setError('Please select a vendor or register a new vendor.');
+          return;
+        }
+      } else {
+        if (!targetParticipantId && quickPart.name.trim() && quickPart.phone.trim()) {
+          const now = new Date().toISOString();
+          targetParticipantId = crypto.randomUUID();
+          await db.participants.add({
+            id: targetParticipantId,
+            type: quickPart.type,
+            name: quickPart.name.trim(),
+            phone: quickPart.phone.trim(),
+            status: 'active',
+            createdAt: now,
+            updatedAt: now,
+          });
+          setQuickPart({ type: 'individual', name: '', phone: '' });
+          setShowQuickParticipant(false);
+        }
+        if (!targetParticipantId) {
+          setError('Please select a participant/academy or fill in Quick Add (Name & Phone).');
+          return;
+        }
       }
-      if (!targetParticipantId) {
-        setError('Please select a participant or fill in Quick Add (Name & Phone).');
-        return;
-      }
+
       await createBillTransactional({
+        recipientType: form.recipientType,
         participantId: targetParticipantId,
+        vendorId: form.recipientType === 'VENDOR' ? targetVendorId : null,
         billDate: form.billDate,
         dueDate: form.dueDate,
         eventName: form.eventName,
@@ -147,12 +181,15 @@ export const InvoicesPage: React.FC = () => {
   };
 
   const handleDownloadPdf = async (bill: Bill, mode: 'download' | 'print') => {
-    const [billItems, participant, settings] = await Promise.all([
+    const [billItems, participant, vendor, settings] = await Promise.all([
       db.bill_items.where('billId').equals(bill.id).sortBy('sortOrder'),
-      db.participants.get(bill.participantId),
+      bill.participantId ? db.participants.get(bill.participantId) : Promise.resolve(undefined),
+      bill.recipientType === 'VENDOR' && bill.vendorId
+        ? db.vendors.get(bill.vendorId)
+        : Promise.resolve(undefined),
       ensureDefaultSettings(),
     ]);
-    const doc = await generateInvoicePdf(bill, billItems, participant, settings);
+    const doc = await generateInvoicePdf(bill, billItems, participant, settings, vendor);
     if (mode === 'download') {
       doc.save(`${bill.billNumber.replace(/\//g, '-')}.pdf`);
     } else {
@@ -224,38 +261,160 @@ export const InvoicesPage: React.FC = () => {
               </div>
             )}
             <form onSubmit={handleCreate} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-1">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Participant *
-                    </label>
+              {/* Recipient Type Selection */}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Recipient Type *
+                </label>
+                <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+                  {(
+                    [
+                      { value: 'PARTICIPANT', label: 'Participant' },
+                      { value: 'ACADEMY', label: 'Academy' },
+                      { value: 'VENDOR', label: 'Vendor' },
+                    ] as const
+                  ).map((opt) => (
                     <button
+                      key={opt.value}
                       type="button"
-                      onClick={() => setShowQuickParticipant(!showQuickParticipant)}
-                      className="text-[11px] font-semibold text-red-600 hover:underline"
+                      onClick={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          recipientType: opt.value,
+                          participantId: '',
+                          vendorId: '',
+                        }));
+                        setShowQuickParticipant(false);
+                        setShowQuickVendor(false);
+                        setEditingVendorInInvoice(false);
+                        setQuickPart((qp) => ({
+                          ...qp,
+                          type: opt.value === 'ACADEMY' ? 'academy' : 'individual',
+                        }));
+                      }}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                        form.recipientType === opt.value
+                          ? 'bg-white text-red-600 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      {showQuickParticipant ? 'Close' : '+ Quick Add'}
+                      {opt.label}
                     </button>
-                  </div>
-                  <select
-                    required={!showQuickParticipant}
-                    value={form.participantId}
-                    onChange={(e) => setForm({ ...form, participantId: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  >
-                    <option value="">
-                      {participants.length === 0
-                        ? 'No participants — click + Quick Add'
-                        : 'Select participant...'}
-                    </option>
-                    {participants.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.type})
-                      </option>
-                    ))}
-                  </select>
+                  ))}
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {form.recipientType === 'VENDOR' ? (
+                  <div className="sm:col-span-1">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Vendor *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVendorInInvoice(false);
+                          setQuickVendor({
+                            businessName: '',
+                            contactPerson: '',
+                            phone: '',
+                            email: '',
+                            address: '',
+                            gstin: '',
+                            category: '',
+                            notes: '',
+                            status: 'active',
+                          });
+                          setShowQuickVendor(!showQuickVendor);
+                        }}
+                        className="text-[11px] font-semibold text-red-600 hover:underline"
+                      >
+                        {showQuickVendor && !editingVendorInInvoice ? 'Close' : '+ New Vendor'}
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={vendorSearch}
+                      onChange={(e) => setVendorSearch(e.target.value)}
+                      placeholder="Search vendor name, ID, phone..."
+                      className="w-full px-3 py-1.5 mb-1.5 border border-slate-200 rounded-lg text-xs"
+                    />
+                    <select
+                      required={!showQuickVendor}
+                      value={form.vendorId}
+                      onChange={(e) => {
+                        setForm({ ...form, vendorId: e.target.value });
+                        setEditingVendorInInvoice(false);
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    >
+                      <option value="">
+                        {vendors.length === 0
+                          ? 'No vendors — click + New Vendor'
+                          : 'Select vendor...'}
+                      </option>
+                      {vendors
+                        .filter((v) => {
+                          const q = vendorSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            v.businessName.toLowerCase().includes(q) ||
+                            v.vendorCode.toLowerCase().includes(q) ||
+                            v.phone.toLowerCase().includes(q) ||
+                            (v.gstin ?? '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.businessName} ({v.vendorCode})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="sm:col-span-1">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-medium text-slate-700">
+                        {form.recipientType === 'ACADEMY' ? 'Academy *' : 'Participant *'}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickParticipant(!showQuickParticipant)}
+                        className="text-[11px] font-semibold text-red-600 hover:underline"
+                      >
+                        {showQuickParticipant ? 'Close' : '+ Quick Add'}
+                      </button>
+                    </div>
+                    <select
+                      required={!showQuickParticipant}
+                      value={form.participantId}
+                      onChange={(e) => setForm({ ...form, participantId: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    >
+                      <option value="">
+                        {participants.filter((p) =>
+                          form.recipientType === 'ACADEMY'
+                            ? p.type === 'academy'
+                            : p.type === 'individual'
+                        ).length === 0
+                          ? `No ${form.recipientType === 'ACADEMY' ? 'academies' : 'participants'} — click + Quick Add`
+                          : `Select ${form.recipientType === 'ACADEMY' ? 'academy' : 'participant'}...`}
+                      </option>
+                      {participants
+                        .filter((p) =>
+                          form.recipientType === 'ACADEMY'
+                            ? p.type === 'academy'
+                            : p.type === 'individual'
+                        )
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.type})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Invoice Date *
@@ -281,6 +440,173 @@ export const InvoicesPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {/* Selected Vendor Summary */}
+              {form.recipientType === 'VENDOR' &&
+                form.vendorId &&
+                !showQuickVendor &&
+                (() => {
+                  const sel = vendors.find((v) => v.id === form.vendorId);
+                  if (!sel) return null;
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="font-semibold text-slate-900">
+                          {sel.businessName}{' '}
+                          <span className="font-mono text-slate-500">({sel.vendorCode})</span>
+                        </div>
+                        <div className="text-slate-600">
+                          {sel.contactPerson ? `${sel.contactPerson} • ` : ''}
+                          {sel.phone}
+                          {sel.email ? ` • ${sel.email}` : ''}
+                        </div>
+                        {sel.address && <div className="text-slate-500">{sel.address}</div>}
+                        {sel.gstin && (
+                          <div className="font-mono text-slate-600">GSTIN: {sel.gstin}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVendorInInvoice(true);
+                          setQuickVendor({
+                            businessName: sel.businessName,
+                            contactPerson: sel.contactPerson ?? '',
+                            phone: sel.phone,
+                            email: sel.email ?? '',
+                            address: sel.address ?? '',
+                            gstin: sel.gstin ?? '',
+                            category: sel.category ?? '',
+                            notes: sel.notes ?? '',
+                            status: sel.status,
+                          });
+                          setShowQuickVendor(true);
+                        }}
+                        className="text-xs font-semibold text-red-600 hover:underline"
+                      >
+                        Edit Vendor
+                      </button>
+                    </div>
+                  );
+                })()}
+
+              {/* Inline Register / Edit Vendor */}
+              {form.recipientType === 'VENDOR' && showQuickVendor && (
+                <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900">
+                      {editingVendorInInvoice ? 'Edit Vendor Details' : 'Register New Vendor'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickVendor(false);
+                        setEditingVendorInInvoice(false);
+                      }}
+                      className="text-xs text-slate-500 hover:text-slate-800"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Business / Vendor Name *"
+                      value={quickVendor.businessName}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, businessName: e.target.value })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Mobile Number *"
+                      value={quickVendor.phone}
+                      onChange={(e) => setQuickVendor({ ...quickVendor, phone: e.target.value })}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Contact Person"
+                      value={quickVendor.contactPerson}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, contactPerson: e.target.value })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="email"
+                      placeholder="Email Address"
+                      value={quickVendor.email}
+                      onChange={(e) => setQuickVendor({ ...quickVendor, email: e.target.value })}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="GSTIN"
+                      value={quickVendor.gstin}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, gstin: e.target.value.toUpperCase() })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white font-mono uppercase"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Category (e.g. Sound, Catering)"
+                      value={quickVendor.category}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, category: e.target.value })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Business Address"
+                      value={quickVendor.address}
+                      onChange={(e) =>
+                        setQuickVendor({ ...quickVendor, address: e.target.value })
+                      }
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Notes"
+                      value={quickVendor.notes}
+                      onChange={(e) => setQuickVendor({ ...quickVendor, notes: e.target.value })}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          if (editingVendorInInvoice && form.vendorId) {
+                            const updated = await updateVendor(form.vendorId, quickVendor);
+                            setVendors((prev) =>
+                              prev.map((v) => (v.id === updated.id ? updated : v))
+                            );
+                          } else {
+                            const created = await createVendor(quickVendor);
+                            setVendors((prev) => [created, ...prev]);
+                            setForm((prev) => ({ ...prev, vendorId: created.id }));
+                          }
+                          setShowQuickVendor(false);
+                          setEditingVendorInInvoice(false);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to save vendor.');
+                        }
+                      }}
+                      className="px-4 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
+                    >
+                      {editingVendorInInvoice ? 'Update Vendor' : 'Save & Select Vendor'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {showQuickParticipant && (
                 <div className="p-3 bg-red-50/60 border border-red-200 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">

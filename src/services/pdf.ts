@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatINRPlain, paiseToIndianWords } from '../lib/money';
-import type { Bill, BillItem, CompanySettings, Participant, Receipt } from '../types/models';
+import type { Bill, BillItem, CompanySettings, Participant, Receipt, Vendor } from '../types/models';
 
 async function loadLogoDataUrl(settings: CompanySettings): Promise<string | null> {
   if (settings.logoDataUrl) return settings.logoDataUrl;
@@ -55,7 +55,8 @@ export async function generateInvoicePdf(
   bill: Bill,
   items: BillItem[],
   participant: Participant | undefined,
-  settings: CompanySettings
+  settings: CompanySettings,
+  vendor?: Vendor
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -109,16 +110,17 @@ export async function generateInvoicePdf(
   doc.setFont('helvetica', 'normal');
   doc.text(bill.participantName, 14, 59);
   let leftY = 64;
-  if (participant?.phone) {
-    doc.text(`Phone: ${participant.phone}`, 14, leftY);
+  const recipient = bill.recipientType === 'VENDOR' ? vendor : participant;
+  if (recipient?.phone) {
+    doc.text(`Phone: ${recipient.phone}`, 14, leftY);
     leftY += 4.5;
   }
-  if (participant?.address) {
-    doc.text(participant.address, 14, leftY, { maxWidth: 85 });
+  if (recipient?.address) {
+    doc.text(recipient.address, 14, leftY, { maxWidth: 85 });
     leftY += 9;
   }
-  if (participant?.gstin) {
-    doc.text(`GSTIN: ${participant.gstin}`, 14, leftY);
+  if (recipient?.gstin) {
+    doc.text(`GSTIN: ${recipient.gstin}`, 14, leftY);
   }
 
   doc.setFont('helvetica', 'bold');
